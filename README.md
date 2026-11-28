@@ -1,4 +1,4 @@
-# 스캔 PDF (ScanPDF) — 1.1.0
+# 스캔 PDF (ScanPDF) — 1.1.1
 
 문서를 찍어 바로 PDF 로 만드는 안드로이드 앱입니다.
 스캔 · 자르기 · 필터 · 병합 · 압축에 더해 **글자 인식(OCR)·전자 서명·페이지 편집**까지 **모두 기기 안에서** 처리하고, 하단 배너 + PDF 저장 후 전면 광고로 수익화합니다.
@@ -19,7 +19,7 @@
 | 글자 인식 | ML Kit 온디바이스 OCR — PDF 쪽이나 갤러리 사진에서 글자를 뽑아 전체 복사 · 공유 (자동/한국어/English/中文/日本語) |
 | 서명 | 손가락 서명 패드(검정·파랑·빨강), 서명 저장·재사용, 페이지 위에 끌어 옮기고 두 손가락으로 크기 조절 → 새 PDF 저장 |
 | 페이지 편집 | 썸네일 3열, 길게 눌러 순서 바꾸기, 쪽 삭제, 고른 쪽만 분리 → 새 PDF 저장 (원본 유지) |
-| 설정 | PDF 화질(300/200/150dpi), 앱 언어(기기 언어 따르기 · 한국어 · English · 日本語 · 中文 · Español), 개인정보·저장 위치 안내, 광고 상태, 버전 |
+| 설정 | PDF 화질(300/200/150dpi), 앱 언어(기기 언어 따르기 + 12개 언어, 원형 국기와 함께), 개인정보·저장 위치 안내, 광고 상태, 버전 |
 | 첫 실행 | 언어 선택 카드 (6개 언어, 고른 언어로 카드 문구가 바로 미리 바뀜) → [시작하기] |
 
 ## 언어 선택
@@ -170,6 +170,28 @@ kotlin-compiler-embeddable 로 컴파일해 실행합니다. 마지막 줄이 `A
 - 기기(실제 안드로이드)에서의 카메라/광고/렌더링은 이 빌드 환경에 기기가 없어 실행 확인 전입니다.
   APK 설치 후 첫 화면 → 카메라 스캔 → 편집 → PDF 만들기 순으로 확인이 필요합니다.
 
+
+## 1.1.1 변경 (2026-11-29)
+
+versionCode 7 · versionName 1.1.1 · targetSdk 36 · minSdk 26.
+
+### 설정 → 앱 언어를 누르면 즉시 크래시 (1.1.0 버그)
+- `ui/SettingsScreen.kt` 의 언어 목록 줄 배경: `activity.getColor(if (selected) R.color.accent_dim else Color.TRANSPARENT)`
+  가 **투명 색 값 `0` 을 색 리소스 ID 로** `getColor()` 에 넘겨 `Resources$NotFoundException: Resource ID #0x0` 로 죽었다.
+  실기기(사용자 제보)에서 설정 탭 → **앱 언어** 카드를 누르는 순간 앱이 꺼졌다.
+- 수정: `if (selected) activity.getColor(R.color.accent_dim) else Color.TRANSPARENT` — 선택된 줄만 리소스 색을 읽고 나머지는 색 값을 그대로 쓴다.
+- 같은 실수가 다른 곳에 없는지 확인: `getColor(...)` 안에서 두 갈래 모두 `R.color.*` 인 곳만 남았다 (`OcrActivity`·`PageOrganizerActivity`·`LanguageOnboarding`·설정 광고 카드).
+- 다시 생기지 않도록 **Robolectric 테스트**를 넣었다 — `app/src/test/java/com/youngsu/scanpdf/ui/SettingsLanguagePickerTest.kt`.
+  실제 `MainActivity` 위에 `SettingsScreen` 을 띄우고 앱 언어 카드를 `performClick()` 해 다이얼로그가 열리는지, 항목이 13개인지,
+  선택된 줄에만 체크 표시가 붙는지, 닫았다 다시 열어도 그대로인지 확인한다. 수정 전 코드에서는 이 테스트가
+  `Resources$NotFoundException: Resource ID #0x0` 로 3개 모두 실패해 제보된 크래시를 그대로 재현한다(수정 후 3개 모두 통과).
+
+### 검증
+- `:app:testDebugUnitTest` 33개 통과 (기존 30 + 언어 목록 3).
+- `:app:lintDebug` 0 errors.
+- `downloads/scan-pdf.apk`(디버그, versionCode 7, Google 테스트 광고 ID) · `downloads/scan-pdf-release.aab`
+  (versionCode 7 / 1.1.1, 실제 AdMob ID — 배너 `…/7197369596`·전면 `…/2192454922`, 테스트 ID 0건, `topster-upload.jks` 서명 확인, 27.8MB).
+- 기기에서의 확인은 이 환경에 기기가 없어 실행 전이다 — 설정 → 앱 언어 → 목록에서 언어를 고르면 그 자리에서 앱 문구가 바뀌는지 보면 된다.
 
 ## 1.1.0 변경 (2026-11-29)
 

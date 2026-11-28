@@ -170,7 +170,7 @@ class SettingsScreen(activity: MainActivity) : Screen(activity) {
                 setPadding(activity.dp(10f), activity.dp(11f), activity.dp(10f), activity.dp(11f))
                 background = Ui.rounded(
                     activity,
-                    activity.getColor(if (selected) R.color.accent_dim else android.graphics.Color.TRANSPARENT),
+                    if (selected) activity.getColor(R.color.accent_dim) else Color.TRANSPARENT,
                     14f
                 )
                 isClickable = true
