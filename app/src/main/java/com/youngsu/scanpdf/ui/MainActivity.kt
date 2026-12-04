@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.youngsu.scanpdf.BuildConfig
 import com.youngsu.scanpdf.R
 import com.youngsu.scanpdf.ads.AdManager
 import com.youngsu.scanpdf.data.AppPrefs
@@ -35,6 +36,8 @@ import com.youngsu.scanpdf.edit.PageEditorActivity
 import com.youngsu.scanpdf.edit.PageOrganizerActivity
 import com.youngsu.scanpdf.ocr.OcrActivity
 import com.youngsu.scanpdf.pdf.PdfEngine
+import com.youngsu.scanpdf.review.InAppReview
+import com.youngsu.scanpdf.review.ReviewPrompt
 import com.youngsu.scanpdf.scan.CameraScanActivity
 import com.youngsu.scanpdf.sign.SignActivity
 import com.youngsu.scanpdf.ui.dp
@@ -53,6 +56,7 @@ class MainActivity : AppCompatActivity() {
 
     private val screens = HashMap<Int, Screen>()
     private var currentTab = R.id.nav_scan
+    private var reviewAsked = false
     private var topInset = 0
     private var bottomInset = 0
 
@@ -224,6 +228,36 @@ class MainActivity : AppCompatActivity() {
         // 다이얼로그·다른 화면에서 돌아오면 시스템 내비게이션 바가 다시 보이므로 또 숨긴다
         hideSystemNavBar()
         refreshCurrentTab()
+        // 문서를 하나라도 만든 뒤 — 버전마다 한 번만 조용히 별점 팝업 (실패해도 그대로 진행)
+        content.postDelayed({
+            if (!isFinishing && !isDestroyed) maybeAskForReview()
+        }, REVIEW_PROMPT_DELAY_MS)
+    }
+
+    // ------------------------------------------------------ 인앱 리뷰 (v1.1.2)
+
+    /**
+     * Google Play 인앱 리뷰(별점 팝업) — **versionCode 마다 한 번만** 요청한다.
+     * PlayCore 가 없는 기기·에뮬레이터에서는 [InAppReview] 가 조용히 넘어가므로 화면은 그대로다.
+     */
+    private fun maybeAskForReview() {
+        if (reviewAsked) return
+        runCatching {
+            val prefs = AppPrefs.get(this)
+            val documents = library.recent(1).size
+            if (!ReviewPrompt.shouldAsk(
+                    askedVersion = prefs.reviewAskedVersion,
+                    currentVersion = BuildConfig.VERSION_CODE,
+                    documentCount = documents,
+                    onboarded = prefs.languageOnboarded
+                )
+            ) {
+                return
+            }
+            reviewAsked = true
+            prefs.reviewAskedVersion = BuildConfig.VERSION_CODE
+            InAppReview.request(this)
+        }
     }
 
     /** 시스템 3버튼 내비게이션 바를 숨긴다 (아래를 스와이프하면 잠깐 나타남) */
@@ -570,5 +604,8 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val STATE_TAB = "main_tab"
+
+        /** 앱이 완전히 뜬 뒤에 묻도록 잠깐 미룬다 */
+        const val REVIEW_PROMPT_DELAY_MS = 900L
     }
 }

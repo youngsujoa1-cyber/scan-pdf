@@ -45,20 +45,27 @@ class PdfLibrary(private val context: Context) {
 
     fun list(): List<PdfItem> {
         val files = directory.listFiles { file -> file.isFile && file.name.endsWith(".pdf", true) } ?: emptyArray()
+        // 목록을 만드는 사이 저장공간 정리·다른 앱 때문에 파일이 사라질 수 있다 —
+        // 읽을 수 있는 파일만 남기고, 한 파일이 깨져도 목록 전체가 비지 않게 한다.
         return files
+            .filter { it.isFile && it.canRead() }
             .sortedByDescending { it.lastModified() }
-            .map { item(it) }
+            .mapNotNull { runCatching { item(it) }.getOrNull() }
     }
 
     fun recent(limit: Int): List<PdfItem> = list().take(limit)
 
     fun item(file: File): PdfItem = PdfItem(
         file = file,
-        name = file.name.removeSuffix(".pdf"),
+        name = baseName(file.name),
         pages = cachedPageCount(file),
         sizeBytes = file.length(),
         modified = file.lastModified()
     )
+
+    /** 파일 이름에서 확장자를 뺀 표시 이름 — 대문자 .PDF 로 저장된 파일도 같게 보인다 (v1.1.2) */
+    private fun baseName(fileName: String): String =
+        if (fileName.length > 4 && fileName.endsWith(".pdf", true)) fileName.dropLast(4) else fileName
 
     fun find(name: String): PdfItem? = list().firstOrNull { it.name == name }
 

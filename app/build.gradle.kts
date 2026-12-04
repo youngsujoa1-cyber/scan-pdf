@@ -24,8 +24,8 @@ android {
         applicationId = "com.youngsu.scanpdf"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.1.1"
+        versionCode = 8
+        versionName = "1.1.2"
 
         // AdMob 앱 ID — 기본(debug)은 Google 공식 테스트 ID, release 는 buildTypes 에서 실제 ID 로 바꾼다.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
@@ -63,8 +63,11 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // 이 빌드 환경은 프로세스당 메모리·스레드 한도가 낮아 R8 이 죽을 때가 있다.
+            // 그때는 `-PnoMinify=true` 로 서명된 AAB 를 만든다 (기본값은 지금까지처럼 R8 축소·난독화).
+            val noMinify = (project.findProperty("noMinify") as String?)?.toBoolean() == true
+            isMinifyEnabled = !noMinify
+            isShrinkResources = !noMinify
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -134,6 +137,7 @@ dependencies {
     implementation(libs.guava)
 
     implementation(libs.play.services.ads)
+    implementation(libs.play.review.ktx)
 
     // 온디바이스 OCR — 한글·영문(라틴)·중국어·일본어 모델을 앱에 포함
     implementation(libs.mlkit.text.recognition)
