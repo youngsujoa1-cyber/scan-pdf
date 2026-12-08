@@ -243,6 +243,10 @@ object Filters {
     /**
      * 국소 평균을 이용한 적응 임계값 이진화(흑백).
      * 조명이 고르지 않은 사진에서도 글자가 살아남는다. 메모리는 O(width).
+     *
+     * 창 합계는 (2r+1)×(2r+1) 픽셀을 정확히 한 번씩만 더해야 한다. 창을 한 칸 밀 때는
+     * 들어오는 줄/열을 더하고 빠지는 줄/열을 빼며, 가장자리에서는 실제로 존재하는
+     * 픽셀 수로만 나눈다. (여기가 어긋나면 국소 평균이 실제보다 커져 흰 종이가 검게 나온다.)
      */
     private fun adaptiveThreshold(pixels: IntArray, width: Int, height: Int) {
         if (width == 0 || height == 0) return
@@ -250,7 +254,13 @@ object Filters {
         val columnSums = IntArray(width)
         val means = IntArray(pixels.size)
 
-        // 세로 방향으로 (2r+1) 줄 합을 굴려 가며 각 픽셀의 국소 평균을 구한다
+        // y 창의 첫 위치(y=0)는 위에서부터 (radius+1) 줄이므로, 위쪽 radius 줄을 미리 넣어 둔다.
+        // 그러고 나서 y 마다 addRow(=y+radius) 한 줄만 더하고 subRow(=y-radius-1) 한 줄만 뺀다.
+        for (y in 0 until minOf(radius, height)) {
+            val offset = y * width
+            for (x in 0 until width) columnSums[x] += luma(pixels[offset + x])
+        }
+
         for (y in 0 until height) {
             val addRow = y + radius
             val subRow = y - radius - 1
@@ -263,16 +273,21 @@ object Filters {
                 for (x in 0 until width) columnSums[x] -= luma(pixels[offset + x])
             }
             val rowCount = (minOf(y + radius, height - 1) - maxOf(y - radius, 0) + 1)
+            // x 창의 첫 위치(x=0)는 왼쪽부터 (radius+1) 열 — 여기서부터 한 칸씩 정확히 밀어 간다.
             var window = 0
-            for (x in 0..minOf(radius * 2, width - 1)) {
-                window += columnSums[minOf(x, width - 1)]
+            for (x in 0..minOf(radius, width - 1)) {
+                window += columnSums[x]
             }
             for (x in 0 until width) {
-                val left = x - radius - 1
-                val right = x + radius
-                if (left >= 0) window -= columnSums[left]
-                if (right < width) window += columnSums[right]
-                val count = rowCount * (minOf(right, width - 1) - maxOf(left + 1, 0) + 1)
+                if (x > 0) {
+                    val add = x + radius
+                    val drop = x - radius - 1
+                    if (add < width) window += columnSums[add]
+                    if (drop >= 0) window -= columnSums[drop]
+                }
+                val left = maxOf(x - radius, 0)
+                val right = minOf(x + radius, width - 1)
+                val count = rowCount * (right - left + 1)
                 means[y * width + x] = if (count > 0) window / count else 255
             }
         }
@@ -280,8 +295,11 @@ object Filters {
         for (i in pixels.indices) {
             val y = luma(pixels[i])
             val mean = means[i]
-            // 평균보다 확실히 어두운 픽셀만 글자로 본다 (약간의 바이어스로 회색 얼룩 제거)
-            val value = if (y < mean - 8) 0 else 255
+            // 평균보다 확실히 어두운 픽셀만 글자로 본다 (바이어스로 회색 얼룩 제거).
+            // 창 평균이 정확해진 뒤에는 바이어스 8 로는 밝은 종이의 글자 테두리(옅은 회색)까지
+            // 글자로 잡혀 글씨가 굵게 번졌다. 종이가 밝을수록 테두리도 밝으므로 밝기에 비례해 키운다.
+            val bias = maxOf(8, mean / 16)
+            val value = if (y < mean - bias) 0 else 255
             pixels[i] = 0xFF000000.toInt() or (value shl 16) or (value shl 8) or value
         }
     }

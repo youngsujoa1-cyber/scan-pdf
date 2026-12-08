@@ -56,6 +56,72 @@ class FiltersTest {
         }
     }
 
+    /** 밝은 흰 A4 문서 사진 — 종이 247~251, 글씨 40 (스캔 앱에서 가장 흔한 입력) */
+    private fun whiteDocument(width: Int, height: Int, textMargin: Int = 20): IntArray {
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val paper = 249 + ((x * 7 + y * 13) % 5) - 2
+                val textLine = y % 40 in 0..2 && x in textMargin until width - textMargin
+                pixels[y * width + x] = gray(if (textLine) 40 else paper)
+            }
+        }
+        return pixels
+    }
+
+    @Test
+    fun `bw keeps a bright white document white and prints only the text black`() {
+        val width = 400
+        val height = 560
+        val pixels = whiteDocument(width, height)
+        Filters.apply(Filters.Kind.BW, pixels, width, height)
+
+        // 글씨 줄은 전체의 3/40 = 7.5% 뿐 — 종이가 통째로 검게 덮이면 이 비율이 확 뛴다
+        val blackRatio = pixels.count { lumaOf(it) == 0 }.toFloat() / pixels.size
+        assertTrue("only the printed lines should be black, was $blackRatio", blackRatio < 0.10f)
+
+        // 글씨가 없는 종이는 어디서나 순백
+        val paperPoints = listOf(60 to 20, 380 to 20, 200 to 15, 60 to 540, 380 to 540, 200 to 300)
+        for ((x, y) in paperPoints) {
+            assertEquals("paper at ($x,$y) should stay white", 255, lumaOf(pixels[y * width + x]))
+        }
+
+        // 글씨는 검정으로 살아 있다
+        assertEquals("text at top should be black", 0, lumaOf(pixels[40 * width + 100]))
+        assertEquals("text at bottom should be black", 0, lumaOf(pixels[400 * width + 300]))
+    }
+
+    @Test
+    fun `bw keeps paper white and text black when the light falls off across the page`() {
+        val width = 200
+        val height = 120
+        val pixels = shadowedPage(width, height)
+        Filters.apply(Filters.Kind.BW, pixels, width, height)
+
+        // 그림자가 진 오른쪽 아래 종이도 흰색 (창 합계가 어긋나면 여기가 통째로 검게 나왔다)
+        assertEquals("shadowed paper should stay white", 255, lumaOf(pixels[(height - 6) * width + (width - 6)]))
+        // 밝은 쪽 종이도 흰색
+        assertEquals("bright paper should stay white", 255, lumaOf(pixels[4 * width + 4]))
+        // 글씨는 그림자 쪽에서도 살아 있다
+        assertEquals("text should be black", 0, lumaOf(pixels[(height / 2) * width + width / 2]))
+
+        // 검게 덮인 면적은 글씨 줄(약 3%) 정도
+        val blackRatio = pixels.count { lumaOf(it) == 0 }.toFloat() / pixels.size
+        assertTrue("paper should not be flooded with black, was $blackRatio", blackRatio < 0.06f)
+    }
+
+    @Test
+    fun `bw handles an image narrower than the window`() {
+        val width = 24
+        val height = 60
+        val pixels = whiteDocument(width, height, textMargin = 2)
+        Filters.apply(Filters.Kind.BW, pixels, width, height)
+        assertEquals("paper should stay white", 255, lumaOf(pixels[30 * width + 2]))
+        assertEquals("text should be black", 0, lumaOf(pixels[41 * width + 10]))
+        val blackRatio = pixels.count { lumaOf(it) == 0 }.toFloat() / pixels.size
+        assertTrue("only text should be black, was $blackRatio", blackRatio < 0.10f)
+    }
+
     @Test
     fun `grayscale keeps channel values equal`() {
         val pixels = intArrayOf(0xFF3366CC.toInt(), 0xFFAA3300.toInt(), 0xFFFFFFFF.toInt())
