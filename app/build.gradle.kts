@@ -24,8 +24,8 @@ android {
         applicationId = "com.youngsu.scanpdf"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.1.3"
+        versionCode = 10
+        versionName = "1.1.4"
 
         // AdMob 앱 ID — 기본(debug)은 Google 공식 테스트 ID, release 는 buildTypes 에서 실제 ID 로 바꾼다.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
@@ -106,8 +106,12 @@ android {
         // Robolectric 이 받는 Android 런타임(android-all)을 둘 홈 폴더.
         // 이 환경은 $HOME 이 없어 "?" 로 잡히므로 저장소 안 폴더를 홈으로 준다 (git 에는 올리지 않음).
         val robolectricHome = rootProject.file(".robolectric-home").apply { mkdirs() }
+        // 이 환경의 /tmp 는 128MB tmpfs 라, Robolectric 이 네이티브 런타임(.so)을 풀다가
+        // "No space left on device" 로 죽는다. 저장소 안 작업 폴더를 임시 폴더로 준다.
+        val testTmp = rootProject.file(".test-tmp").apply { mkdirs() }
         unitTests.all { test ->
             test.systemProperty("user.home", robolectricHome.absolutePath)
+            test.systemProperty("java.io.tmpdir", testTmp.absolutePath)
             test.systemProperty("robolectric.logging", "stdout")
             // Maven Central 이 이 환경에서 429 로 막혀 있어 Google 미러에서 받는다
             test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")

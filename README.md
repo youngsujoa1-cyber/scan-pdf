@@ -1,10 +1,10 @@
-# 스캔 PDF (ScanPDF) — 1.1.1
+# 스캔 PDF (ScanPDF) — 1.1.4
 
 문서를 찍어 바로 PDF 로 만드는 안드로이드 앱입니다.
 스캔 · 자르기 · 필터 · 병합 · 압축에 더해 **글자 인식(OCR)·전자 서명·페이지 편집**까지 **모두 기기 안에서** 처리하고, 하단 배너 + PDF 저장 후 전면 광고로 수익화합니다.
 
 - 패키지: `com.youngsu.scanpdf`
-- minSdk 26 / targetSdk 35, AGP 8.7.3, Kotlin 2.0.21
+- minSdk 26 / targetSdk 36, AGP 8.7.3, Kotlin 2.0.21
 - 언어: 12개 — 한국어 · 영어(기본) · 일본어 · 중국어 · 스페인어 · 포르투갈어 · 프랑스어 · 독일어 · 인도네시아어 · 베트남어 · 힌디어 · 아랍어(오른쪽부터) · 기기 언어 따르기 (`values-…`, 원형 국기 아이콘)
 
 ## 화면
@@ -170,6 +170,37 @@ kotlin-compiler-embeddable 로 컴파일해 실행합니다. 마지막 줄이 `A
 - 기기(실제 안드로이드)에서의 카메라/광고/렌더링은 이 빌드 환경에 기기가 없어 실행 확인 전입니다.
   APK 설치 후 첫 화면 → 카메라 스캔 → 편집 → PDF 만들기 순으로 확인이 필요합니다.
 
+
+## 1.1.4 변경 (2026-12-14)
+
+versionCode 10 · versionName 1.1.4 · targetSdk 36 · minSdk 26.
+
+### 상태바·내비게이션 바가 화면을 덮던 문제 (실기기 제보, 스크린샷 52780)
+- **원인**: v1.1.3 까지 `ui/MainActivity.kt` 가 `hide(navigationBars())` 로 시스템 바를 숨기는 전체 화면이었다.
+  바를 숨기면 **창 인셋이 0 으로 보고**되어, 상태바(`KT 5:09`·배터리)가 홈 히어로 카드의 파란 `시작` 버튼을 덮고,
+  3버튼 내비게이션 바가 하단 탭 바·배너 광고를 가렸다. (인셋 계산 자체는 0 이 아닐 때 정상이었고, 방아쇠는 "바 숨김"이었다.)
+- **수정**:
+  - 시스템 바를 숨기지 않는다. `setDecorFitsSystemWindows(false)` 는 유지하고,
+    `layoutInDisplayCutoutMode = SHORT_EDGES`(가로 컷아웃), `isNavigationBarContrastEnforced = false`,
+    상태바·내비게이션 바 아이콘은 항상 밝게 둔다.
+  - 인셋은 **콘텐츠 루트(`rootFrame`) 한 곳**에서만 `systemBars() or displayCutout()` 의 left/top/right/bottom 을 패딩으로 적용한다.
+    화면(Screen)마다 따로 여백을 계산하던 `Screen.setSystemInsets` 는 없앴다 — 탭을 더할 때 빠뜨릴 여지가 없어진다.
+    키보드(IME)가 올라오면 `max(내비게이션 바, IME)` 를 쓴다.
+  - 결과: 스캔·내 PDF·설정 어느 탭이든 첫 글자가 상태바 아래에서 시작하고, 탭 바·배너 광고는 내비게이션 바 위에서 끝난다.
+
+### 검증
+- `:app:testDebugUnitTest` **49개 통과** (기존 41 + 신규 `ui/EdgeToEdgeInsetsTest` 8개).
+  새 테스트가 지키는 것: 루트 패딩(상태바 72px·내비 144px), 시스템 바를 숨기지 않음,
+  홈 첫 글자·`시작` 버튼이 상태바 아래, 3개 탭 모두의 첫 글자·화면 경계, 탭 바·배너가 화면 아래 여백 바로 위,
+  가로 컷아웃 좌우 66px 패딩. 테스트는 `build/screenshots/v114-{scan,docs,settings}.png` 에
+  상태바·내비게이션 바 자리를 빨간 띠로 칠한 확인용 그림도 남긴다.
+- `:app:lintRelease` → **0 errors, 48 warnings** (변경한 파일에서 발생한 경고 0건).
+- `downloads/scan-pdf.apk` — release APK 49,293,444 B, versionCode 10 / 1.1.4, `topster-upload.jks` 서명
+  (CN=Topster, SHA-256 `48ce0687…`), 실제 AdMob ID. 기존 배포본과 같은 인증서라 **덮어 설치**된다.
+- `downloads/scan-pdf-release.aab` — 27,794,362 B, versionCode 10 / 1.1.4, `jarsigner -verify` → jar verified (R8 축소 적용).
+- 이전 빌드는 `downloads/scan-pdf-v113.apk` · `downloads/scan-pdf-v113-release.aab` 로 남겨 두었다.
+- **실기기 확인 필요**: 이 환경에는 기기·에뮬레이터가 없다. 설치 후 ① 헤더/`시작` 버튼이 상태바 아래인지
+  ② 3버튼 내비게이션 바 위에서 탭 바·배너가 잘리는지 ③ 가로 화면에서 컷아웃 옆이 비지 않는지 눈으로 보면 된다.
 
 ## 1.1.1 변경 (2026-11-29)
 

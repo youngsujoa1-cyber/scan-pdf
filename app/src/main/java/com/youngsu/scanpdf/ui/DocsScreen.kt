@@ -52,10 +52,6 @@ class DocsScreen(activity: MainActivity) : Screen(activity) {
 
     override val view: View get() = scroll
 
-    override fun setSystemInsets(topInset: Int) {
-        scroll.setPadding(0, topInset + activity.dp(6f), 0, 0)
-    }
-
     override fun refresh() {
         val items = library.list()
         countView.text = if (items.isEmpty()) str(R.string.docs_storage_note)

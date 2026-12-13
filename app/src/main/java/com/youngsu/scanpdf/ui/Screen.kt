@@ -13,9 +13,6 @@ abstract class Screen(protected val activity: MainActivity) {
 
     open fun onHidden() {}
 
-    /** 상태 표시줄 높이를 화면이 알아서 비켜 간다 */
-    open fun setSystemInsets(topInset: Int) {}
-
     protected fun openViewer(item: PdfItem) = DocumentActions.open(activity, item)
 
     protected fun editOrCreate() = activity.startScan()

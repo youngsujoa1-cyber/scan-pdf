@@ -5,11 +5,13 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
@@ -19,7 +21,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -50,6 +51,9 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    /** 시스템 바·컷아웃 여백을 받는 맨 바깥 껍데기 — 인셋 패딩은 여기 한 곳에만 준다 */
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var adContainer: FrameLayout
     private lateinit var bottomNav: BottomNavigationView
@@ -57,8 +61,10 @@ class MainActivity : AppCompatActivity() {
     private val screens = HashMap<Int, Screen>()
     private var currentTab = R.id.nav_scan
     private var reviewAsked = false
-    private var topInset = 0
-    private var bottomInset = 0
+    private var insetLeft = 0
+    private var insetTop = 0
+    private var insetRight = 0
+    private var insetBottom = 0
 
     private val library: PdfLibrary by lazy { PdfLibrary(this) }
     private val io: java.util.concurrent.ExecutorService by lazy { Executors.newSingleThreadExecutor() }
@@ -129,15 +135,42 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 가장자리까지 그리되(edge-to-edge), 내용은 아래에서 인셋만큼 안쪽으로 들인다.
+        // 시스템 바를 숨기면 창 인셋이 0이 되어 상태바가 헤더를, 3버튼 내비게이션 바가 탭 바·배너를
+        // 덮었다(v1.1.3 실기기 제보). 그래서 이제는 바를 숨기지 않는다.
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // 가로 화면에서 컷아웃 옆까지 쓸 수 있게 (좌우는 인셋 패딩으로 비켜 준다)
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 3버튼 내비게이션 바 뒤에 회색 막을 덧대지 않게 — 앱 배경색이 그대로 보이게
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            // 어두운 배경 위에서 상태바·내비게이션 바 아이콘은 항상 밝게
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         AdManager.initialize(this)
         AdManager.preloadInterstitial(this)
 
-        val root = LinearLayout(this).apply {
+        rootFrame = FrameLayout(this).apply {
+            setBackgroundColor(getColor(R.color.bg))
+        }
+        setContentView(rootFrame)
+
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.bg))
         }
-        setContentView(root)
+        rootFrame.addView(
+            root,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
 
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0).apply { weight = 1f })
@@ -171,17 +204,10 @@ class MainActivity : AppCompatActivity() {
         adContainer = FrameLayout(this)
         root.addView(adContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // 시스템 3버튼 내비게이션 바는 평소에 숨기고, 화면 아래를 스와이프할 때만 잠깐 나오게 한다
-        // (배너가 맨 아래에 있어도 3버튼 바가 올라와 가리지 않도록 — 나타날 때는 여백으로 비켜 준다)
-        hideSystemNavBar()
-
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            topInset = bars.top
-            bottomInset = bars.bottom
-            applyInsets()
+        // 인셋은 콘텐츠 루트(rootFrame)에서 한 번만 계산한다 — 화면·하단 탭 바·배너 광고가 모두
+        // 이 안쪽에 놓이므로, 어느 탭을 열어도 상태바·내비게이션 바·컷아웃과 겹치지 않는다.
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
+            applyWindowInsets(insets)
             insets
         }
 
@@ -201,7 +227,11 @@ class MainActivity : AppCompatActivity() {
         })
 
         AdManager.attachBanner(this, adContainer)
-        adContainer.viewTreeObserver.addOnGlobalLayoutListener { applyInsets() }
+
+        // 리스너를 붙이기 전에 이미 인셋이 전달된 경우(액티비티 재생성·멀티윈도우)도 한 번 확인한다
+        rootFrame.post {
+            ViewCompat.getRootWindowInsets(rootFrame)?.let { applyWindowInsets(it) }
+        }
 
         handleIncoming(intent)
 
@@ -225,8 +255,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 다이얼로그·다른 화면에서 돌아오면 시스템 내비게이션 바가 다시 보이므로 또 숨긴다
-        hideSystemNavBar()
         refreshCurrentTab()
         // 문서를 하나라도 만든 뒤 — 버전마다 한 번만 조용히 별점 팝업 (실패해도 그대로 진행)
         content.postDelayed({
@@ -260,36 +288,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 시스템 3버튼 내비게이션 바를 숨긴다 (아래를 스와이프하면 잠깐 나타남) */
-    private fun hideSystemNavBar() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.navigationBars())
-        }
-    }
+    // ------------------------------------------------------------- insets
 
-    private fun applyInsets() {
-        // 맨 아래에 있는 것(배너 광고, 없으면 탭 바)이 시스템 내비게이션 바 높이만큼 여백을 갖는다
-        val adVisible = adContainer.childCount > 0 && adContainer.visibility == View.VISIBLE
-        if (adVisible) {
-            applyTabBarBottomInset(0)
-            adContainer.updatePadding(bottom = bottomInset)
-        } else {
-            applyTabBarBottomInset(bottomInset)
-            adContainer.updatePadding(bottom = 0)
-        }
-        screens[currentTab]?.setSystemInsets(topInset)
-    }
-
-    /** 탭 바는 내비게이션 바 높이만큼 스스로 키우고 그만큼 아래를 비워 아이콘이 가려지지 않게 한다 */
-    private fun applyTabBarBottomInset(inset: Int) {
-        val params = bottomNav.layoutParams
-        val target = dp(64f) + inset
-        if (params.height != target) {
-            params.height = target
-            bottomNav.layoutParams = params
-        }
-        bottomNav.updatePadding(bottom = inset)
+    /**
+     * 창 인셋 반영 — 화면·하단 탭 바·배너 광고를 모두 상태바·내비게이션 바·컷아웃 안쪽에 둔다.
+     *
+     * 화면(Screen)마다 따로 여백을 계산하면 탭을 하나 더할 때 빠뜨리기 쉬워서, 루트 한 곳에서만 적용한다.
+     * 키보드(IME)가 올라오면 그 높이가 내비게이션 바보다 크므로 둘 중 큰 쪽을 쓴다.
+     */
+    private fun applyWindowInsets(insets: WindowInsetsCompat) {
+        val bars = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        val left = bars.left
+        val top = bars.top
+        val right = bars.right
+        val bottom = maxOf(bars.bottom, imeBottom)
+        if (left == insetLeft && top == insetTop && right == insetRight && bottom == insetBottom) return
+        insetLeft = left
+        insetTop = top
+        insetRight = right
+        insetBottom = bottom
+        rootFrame.updatePadding(left = left, top = top, right = right, bottom = bottom)
     }
 
     private fun selectTab(itemId: Int) {
@@ -301,7 +322,6 @@ class MainActivity : AppCompatActivity() {
             screen.view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
-        screen.setSystemInsets(topInset)
         screen.refresh()
     }
 
@@ -601,6 +621,16 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         io.shutdown()
     }
+
+    // ------------------------------------------------- 테스트용 (v1.1.4 인셋 회귀 확인)
+
+    internal fun insetsRootForTest(): FrameLayout = rootFrame
+
+    internal fun tabBarForTest(): BottomNavigationView = bottomNav
+
+    internal fun adContainerForTest(): FrameLayout = adContainer
+
+    internal fun contentAreaForTest(): FrameLayout = content
 
     private companion object {
         const val STATE_TAB = "main_tab"
